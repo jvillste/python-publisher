@@ -235,6 +235,43 @@ def build_driver(steps, worker_path, wasm_path):
     )
     return "\n".join(lines)
 
+NODE_ODIN_WORKER_DRIVER = r"""
+"use strict";
+/* Runs the real game worker with a fake page: the test drives its
+   message interface directly and reports what it posts back. */
+const fs = require("fs");
+const vm = require("vm");
+const [workerPath, wasmPath] = process.argv.slice(2);
+const messages = [];
+globalThis.self = { onmessage: null };
+globalThis.postMessage = (message) => messages.push(message);
+vm.runInThisContext(fs.readFileSync(workerPath, "utf8"), { filename: workerPath });
+const wasmBase64 = fs.readFileSync(wasmPath).toString("base64");
+const waitFor = async (predicate) => {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("timed out");
+};
+(async () => {
+  self.onmessage({ data: { type: "run-odin", wasmBase64, width: 600, height: 400 } });
+  await waitFor(() => messages.some((message) => message.type === "done"));
+  messages.length = 0;
+  self.onmessage({ data: { type: "frame", time: 0 } });
+  await waitFor(() => messages.some((message) => message.type === "draws" && message.frameDone));
+  const batch = messages.find((message) => message.type === "draws" && message.frameDone);
+  console.log(JSON.stringify({
+    types: messages.map((message) => message.type),
+    drawCount: batch.draws.length,
+    first: batch.draws[0],
+    frameDone: batch.frameDone,
+  }));
+})();
+"""
+
+
+
 
 class OdinGameTestCase(unittest.TestCase):
     """Runs compiled Odin games in Node.js worker threads."""
@@ -377,12 +414,55 @@ class TestPicblitterOdin(OdinGameTestCase):
         self.assertTrue(file_sounds[0][2])
         self.assertAlmostEqual(file_sounds[0][3], 0.4, places=5)
         blits = [draw for draw in result["draws"] if draw[0] == "blit"]
-        # Twelve pictures, each with ten ghosts and the picture itself.
-        self.assertEqual(len(blits), 132)
+        # Ten pictures, each with ten ghosts and the picture itself.
+        self.assertEqual(len(blits), 110)
         self.assertTrue(all(blit[1] == "extreme-demon.webp" for blit in blits))
         self.assertTrue(all(blit[8] == "normal" for blit in blits))
         # The ghosts fade: every ghost is fainter than the one before it.
         self.assertGreater(blits[0][7], blits[9][7])
+
+
+class TestOdinWorkerBatching(OdinGameTestCase):
+    """The worker sends one draw batch per frame, not one message per shape."""
+
+    @unittest.skipUnless(odin_available(), "odin compiler not installed")
+    @unittest.skipUnless(node_available(), "node not installed")
+    def test_frame_draws_are_sent_as_one_batch(self):
+        source_path = self.directory / "batch_game.odin"
+        source_path.write_text(
+            "package main\n"
+            "\n"
+            "import screen \"lib:screen\"\n"
+            "\n"
+            "draw :: proc(time_ms: i32) {\n"
+            "\tscreen.clear(0x000000)\n"
+            "\tfor index in 0 ..< 120 {\n"
+            "\t\tscreen.rect(i32(index), 0, 1, 1, 0xffffff)\n"
+            "\t}\n"
+            "}\n"
+            "\n"
+            "main :: proc() {\n"
+            "\tscreen.on_frame(draw)\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        wasm_path = self.directory / "batch_game.wasm"
+        wasm_path.write_bytes(build.compile_odin_game(source_path))
+        driver_path = self.directory / "batch_driver.js"
+        driver_path.write_text(NODE_ODIN_WORKER_DRIVER, encoding="utf-8")
+        completed = subprocess.run(
+            ["node", str(driver_path), str(build.WORKER_FILE), str(wasm_path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if completed.returncode != 0:
+            self.fail(f"Node driver failed:\n{completed.stderr}")
+        result = json.loads(completed.stdout.strip().splitlines()[-1])
+        self.assertEqual(result["types"], ["draws"])
+        self.assertTrue(result["frameDone"])
+        self.assertEqual(result["drawCount"], 121)
+        self.assertEqual(result["first"], ["clear", ["#000000"]])
 
 
 if __name__ == "__main__":

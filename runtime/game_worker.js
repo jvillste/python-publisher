@@ -12,6 +12,12 @@
    a sound file of the game folder and {type: "stop-files"} to stop
    those files again.
 
+   Draw calls are collected and sent to the page as one {type: "draws",
+   draws, frameDone} message per animation frame, so a game can draw
+   hundreds of shapes without paying for one message per shape.  A frame
+   batch also acknowledges the frame, which keeps the page from queueing
+   frames faster than the worker can render them.
+
    Python input() and Odin console.input() work the same way: the prompt
    is published with an {type: "input"} message and the game blocks on
    the shared control word until the page writes the answer into the
@@ -82,6 +88,10 @@ let odinInstance = null;
 /* Output bytes that the Odin runtime has written without a newline yet
    (odin_env.write delivers text in chunks, terminal lines are complete). */
 let odinOutputBuffer = "";
+/* Draw commands collected since the last message to the page.  Sending
+   one batch per frame instead of one message per shape keeps the
+   channel between the worker and the canvas cheap. */
+let pendingDraws = [];
 
 const handlers = {
   onMouseClick: null,
@@ -114,11 +124,13 @@ function clearHandlers() {
   }
   postMessage({ type: "frames", active: false });
   postMessage({ type: "keyevents", active: false });
+  pendingDraws = [];
 }
 
 function odinReset() {
   odinInstance = null;
   odinOutputBuffer = "";
+  pendingDraws = [];
 }
 
 /* Call one of the exported event bridges of the Odin game. */
@@ -143,21 +155,31 @@ function describeOdinTrap(error) {
   return lines.join("\n");
 }
 
+function queueDraw(name, args) {
+  pendingDraws.push([name, args]);
+}
+
+/* Send the collected draw commands to the page.  A frame always sends a
+   batch, even an empty one, so that the page knows the frame is done and
+   can ask for the next one without piling frames up in the worker. */
+function flushDraws(frameDone = false) {
+  if (pendingDraws.length === 0 && !frameDone) return;
+  const draws = pendingDraws;
+  pendingDraws = [];
+  postMessage({ type: "draws", draws, frameDone });
+}
+
 /* Called from Python through the screen object of the game runtime. */
 const gameScreen = {
   width: 600,
   height: 400,
-  clear(color) { postMessage({ type: "draw", name: "clear", args: [color] }); },
-  circle(x, y, radius, color) { postMessage({ type: "draw", name: "circle", args: [x, y, radius, color] }); },
-  rect(x, y, width, height, color) { postMessage({ type: "draw", name: "rect", args: [x, y, width, height, color] }); },
-  line(x1, y1, x2, y2, color, lineWidth) { postMessage({ type: "draw", name: "line", args: [x1, y1, x2, y2, color, lineWidth] }); },
-  text(x, y, content, color, size) { postMessage({ type: "draw", name: "text", args: [x, y, content, color, size] }); },
+  clear(color) { queueDraw("clear", [color]); },
+  circle(x, y, radius, color) { queueDraw("circle", [x, y, radius, color]); },
+  rect(x, y, width, height, color) { queueDraw("rect", [x, y, width, height, color]); },
+  line(x1, y1, x2, y2, color, lineWidth) { queueDraw("line", [x1, y1, x2, y2, color, lineWidth]); },
+  text(x, y, content, color, size) { queueDraw("text", [x, y, content, color, size]); },
   blit(image, x, y, width, height, angle, alpha, blend) {
-    postMessage({
-      type: "draw",
-      name: "blit",
-      args: [image, x, y, width, height, angle, alpha, blend],
-    });
+    queueDraw("blit", [image, x, y, width, height, angle, alpha, blend]);
   },
   setOnMouseClick(handler) { handlers.onMouseClick = handler; },
   setOnMouseMove(handler) { handlers.onMouseMove = handler; },
@@ -213,19 +235,15 @@ function waitForAnswer() {
 /* The env module of an Odin game: screen drawing and blocking input. */
 function createOdinEnv(width, height) {
   return {
-    host_clear(color) { postMessage({ type: "draw", name: "clear", args: [odinColor(color)] }); },
-    host_circle(x, y, radius, color) { postMessage({ type: "draw", name: "circle", args: [x, y, radius, odinColor(color)] }); },
-    host_rect(x, y, rectWidth, rectHeight, color) { postMessage({ type: "draw", name: "rect", args: [x, y, rectWidth, rectHeight, odinColor(color)] }); },
-    host_line(x1, y1, x2, y2, color, lineWidth) { postMessage({ type: "draw", name: "line", args: [x1, y1, x2, y2, odinColor(color), lineWidth] }); },
+    host_clear(color) { queueDraw("clear", [odinColor(color)]); },
+    host_circle(x, y, radius, color) { queueDraw("circle", [x, y, radius, odinColor(color)]); },
+    host_rect(x, y, rectWidth, rectHeight, color) { queueDraw("rect", [x, y, rectWidth, rectHeight, odinColor(color)]); },
+    host_line(x1, y1, x2, y2, color, lineWidth) { queueDraw("line", [x1, y1, x2, y2, odinColor(color), lineWidth]); },
     host_text(x, y, contentPointer, contentLength, color, size) {
-      postMessage({ type: "draw", name: "text", args: [x, y, odinReadString(contentPointer, contentLength), odinColor(color), size] });
+      queueDraw("text", [x, y, odinReadString(contentPointer, contentLength), odinColor(color), size]);
     },
     host_blit(imagePointer, imageLength, x, y, blitWidth, blitHeight, angle, alpha, blendPointer, blendLength) {
-      postMessage({
-        type: "draw",
-        name: "blit",
-        args: [odinReadString(imagePointer, imageLength), x, y, blitWidth, blitHeight, angle, alpha, odinReadString(blendPointer, blendLength)],
-      });
+      queueDraw("blit", [odinReadString(imagePointer, imageLength), x, y, blitWidth, blitHeight, angle, alpha, odinReadString(blendPointer, blendLength)]);
     },
     host_width() { return width; },
     host_height() { return height; },
@@ -315,9 +333,11 @@ async function runOdinGame(message) {
   try {
     odinInstance.exports._start();
   } catch (error) {
+    flushDraws();
     finishOdinGame("error", describeOdinTrap(error));
     return;
   }
+  flushDraws();
   finishOdinGame("finished", "");
 }
 
@@ -349,6 +369,7 @@ self.onmessage = (event) => {
     const result = runGameFunction(message.source, message.filename, message.assetNames);
     const [status, text] = result.toJs();
     result.destroy();
+    flushDraws();
     postMessage({ type: "done", status: status, message: text });
     return;
   }
@@ -372,10 +393,12 @@ self.onmessage = (event) => {
       callHandler(handlers.onKeyPress, message.key);
       callOdinBridge("screen_key_press", keyToOdinCode(message.key));
     }
+    flushDraws();
     return;
   }
   if (message.type === "frame") {
     if (odinInstance) callOdinBridge("screen_frame", message.time);
     else callHandler(handlers.onFrame, message.time);
+    flushDraws(true);
   }
 };
