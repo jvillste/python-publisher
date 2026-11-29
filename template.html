@@ -1051,6 +1051,13 @@ function createOdinImports(holder) {
       host_text(x, y, contentPointer, contentLength, color, size) {
         applyDraw("text", [x, y, odinReadString(holder.instance, contentPointer, contentLength), odinColor(color), size]);
       },
+      host_blit(imagePointer, imageLength, x, y, width, height, angle, alpha, blendPointer, blendLength) {
+        applyDraw("blit", [
+          odinReadString(holder.instance, imagePointer, imageLength),
+          x, y, width, height, angle, alpha,
+          odinReadString(holder.instance, blendPointer, blendLength),
+        ]);
+      },
       host_width() { return canvas.width; },
       host_height() { return canvas.height; },
       host_set_frames(active) {
@@ -1073,10 +1080,13 @@ function createOdinImports(holder) {
       host_set_mouse_move(active) {
         gameState.onMouseMove = active ? (x, y) => odinBridge("screen_mouse_move", x, y) : null;
       },
-    },
-    host_play_samples(samplesPointer, sampleCount, sampleRate) {
-      const samples = new Float32Array(holder.instance.exports.memory.buffer, samplesPointer, sampleCount);
-      playSamples(Array.from(samples), sampleRate);
+      host_play_samples(samplesPointer, sampleCount, sampleRate) {
+        const samples = new Float32Array(holder.instance.exports.memory.buffer, samplesPointer, sampleCount);
+        playSamples(Array.from(samples), sampleRate);
+      },
+      host_play_file(filenamePointer, filenameLength, loop, volume) {
+        playFileSound(odinReadString(holder.instance, filenamePointer, filenameLength), loop !== 0, volume);
+      },
     },
     odin_env: {
       write(fileDescriptor, pointer, length) {
@@ -1094,6 +1104,13 @@ function createOdinImports(holder) {
         const memory = new Uint8Array(holder.instance.exports.memory.buffer);
         crypto.getRandomValues(memory.subarray(pointer, pointer + length));
       },
+      /* The js_wasm32 math package calls these host functions. */
+      sin(angle) { return Math.sin(angle); },
+      cos(angle) { return Math.cos(angle); },
+      pow(base, power) { return Math.pow(base, power); },
+      fmuladd(first, second, third) { return first * second + third; },
+      ln(value) { return Math.log(value); },
+      exp(value) { return Math.exp(value); },
     },
   };
 }

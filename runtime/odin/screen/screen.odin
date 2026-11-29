@@ -5,8 +5,8 @@
 //	import screen "lib:screen"
 //
 // and draws on the canvas with screen.clear, screen.circle, screen.rect,
-// screen.line and screen.text, exactly like the Python `screen` object.
-// Colors are packed integers: 0xRRGGBB, for example 0xfacc15.
+// screen.line, screen.text and screen.blit, exactly like the Python `screen`
+// object.  Colors are packed integers: 0xRRGGBB, for example 0xfacc15.
 //
 // Instead of passing event handlers around, the game registers plain
 // procedures with screen.on_frame, screen.on_mouse_click,
@@ -48,6 +48,7 @@ foreign env {
 	host_rect :: proc "c" (x, y, width, height, color: i32) ---
 	host_line :: proc "c" (x1, y1, x2, y2, color, width: i32) ---
 	host_text :: proc "c" (x, y: i32, content: rawptr, content_len: i32, color, size: i32) ---
+	host_blit :: proc "c" (content: rawptr, content_len: i32, x, y, width, height, angle, alpha: f32, blend: rawptr, blend_len: i32) ---
 
 	host_width :: proc "c" () -> i32 ---
 	host_height :: proc "c" () -> i32 ---
@@ -89,6 +90,25 @@ line :: proc(x1, y1, x2, y2: i32, color: u32, line_width: i32 = 2) {
 
 text :: proc(x, y: i32, content: string, color: u32, size: i32 = 16) {
 	host_text(x, y, raw_data(content), i32(len(content)), i32(color), size)
+}
+
+// blit draws one image file of the game folder centered at (x, y), turned by
+// angle degrees and scaled to width x height.  Alpha is the opacity in the
+// 0..1 range, and blend names how the picture combines with the canvas: one
+// of "normal", "add", "multiply", "screen", "overlay", "lighten", "darken"
+// or "difference".
+blit :: proc(
+	image: string,
+	x, y, width, height: f32,
+	angle: f32 = 0,
+	alpha: f32 = 1,
+	blend: string = "normal",
+) {
+	host_blit(
+		raw_data(image), i32(len(image)),
+		x, y, width, height, angle, alpha,
+		raw_data(blend), i32(len(blend)),
+	)
 }
 
 on_frame :: proc(handler: Frame_Handler) {

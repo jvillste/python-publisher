@@ -80,6 +80,9 @@ const imports = {
     host_text(x, y, contentPointer, contentLength, color, size) {
       draws.push(["text", x, y, readString(contentPointer, contentLength), odinColor(color), size]);
     },
+    host_blit(imagePointer, imageLength, x, y, width, height, angle, alpha, blendPointer, blendLength) {
+      draws.push(["blit", readString(imagePointer, imageLength), x, y, width, height, angle, alpha, readString(blendPointer, blendLength)]);
+    },
     host_width() { return workerData.width; },
     host_height() { return workerData.height; },
     host_set_frames(active) { draws.push(["frames", active !== 0]); },
@@ -89,6 +92,9 @@ const imports = {
     host_play_samples(samplesPointer, sampleCount, sampleRate) {
       const samples = new Float32Array(instance.exports.memory.buffer, samplesPointer, sampleCount);
       draws.push(["samples", sampleRate, Array.from(samples)]);
+    },
+    host_play_file(filenamePointer, filenameLength, loop, volume) {
+      draws.push(["file-sound", readString(filenamePointer, filenameLength), loop !== 0, volume]);
     },
     host_input(promptPointer, promptLength, answerPointer, answerCapacity) {
       const prompt = readString(promptPointer, promptLength);
@@ -119,6 +125,13 @@ const imports = {
       const memory = new Uint8Array(instance.exports.memory.buffer);
       crypto.getRandomValues(memory.subarray(pointer, pointer + length));
     },
+    /* The js_wasm32 math package calls these host functions. */
+    sin(angle) { return Math.sin(angle); },
+    cos(angle) { return Math.cos(angle); },
+    pow(base, power) { return Math.pow(base, power); },
+    fmuladd(first, second, third) { return first * second + third; },
+    ln(value) { return Math.log(value); },
+    exp(value) { return Math.exp(value); },
   },
 };
 
@@ -342,6 +355,34 @@ class TestSawSoundOdin(OdinGameTestCase):
         # The game draws its envelope curve and waveform bars.
         self.assertTrue(any(draw[0] == "line" for draw in result["draws"]))
         self.assertTrue(any(draw[0] == "rect" for draw in result["draws"]))
+
+
+class TestPicblitterOdin(OdinGameTestCase):
+    """The picture and sound demo turns, stretches and fades one image."""
+
+    @unittest.skipUnless(odin_available(), "odin compiler not installed")
+    @unittest.skipUnless(node_available(), "node not installed")
+    def test_picblitter_blits_ghosts_and_plays_music(self):
+        result = self.run_odin_game(
+            PROJECT_DIR / "games" / "picblitter-odin" / "picblitter-odin.odin",
+            [{"type": "frame", "time": 0}],
+        )
+        self.assertIsNone(result["trap"])
+        self.assertTrue(result["finished"])
+        self.assertIn(["frames", True], result["draws"])
+        self.assertIn(["clear", "#0b0b16"], result["draws"])
+        file_sounds = [draw for draw in result["draws"] if draw[0] == "file-sound"]
+        self.assertEqual(len(file_sounds), 1)
+        self.assertEqual(file_sounds[0][1], "bloodlust.mp3")
+        self.assertTrue(file_sounds[0][2])
+        self.assertAlmostEqual(file_sounds[0][3], 0.4, places=5)
+        blits = [draw for draw in result["draws"] if draw[0] == "blit"]
+        # Twelve pictures, each with ten ghosts and the picture itself.
+        self.assertEqual(len(blits), 132)
+        self.assertTrue(all(blit[1] == "extreme-demon.webp" for blit in blits))
+        self.assertTrue(all(blit[8] == "normal" for blit in blits))
+        # The ghosts fade: every ghost is fainter than the one before it.
+        self.assertGreater(blits[0][7], blits[9][7])
 
 
 if __name__ == "__main__":

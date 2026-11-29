@@ -5,8 +5,9 @@
 //	import audio "lib:audio"
 //
 // and plays sounds: audio.play synthesizes a sawtooth oscillator whose
-// volume follows an ADSR envelope, and audio.play_samples plays a
-// buffer of samples that the game has generated itself.
+// volume follows an ADSR envelope, audio.play_samples plays a buffer of
+// samples that the game has generated itself and audio.play_file plays a
+// sound file of the game folder.
 package audio
 
 foreign import env "env"
@@ -14,6 +15,7 @@ foreign import env "env"
 foreign env {
 	host_play_sound :: proc "c" (frequency, duration_seconds, attack, decay, sustain, release, volume: f32) ---
 	host_play_samples :: proc "c" (samples: rawptr, sample_count, sample_rate: i32) ---
+	host_play_file :: proc "c" (filename: rawptr, filename_len: i32, loop: i32, volume: f32) ---
 }
 
 // play sounds one note: a sawtooth oscillator at frequency Hz that lasts
@@ -54,4 +56,11 @@ play_samples :: proc(samples: []f32, sample_rate: i32) {
 		return
 	}
 	host_play_samples(raw_data(samples), i32(len(samples)), sample_rate)
+}
+
+// play_file plays one sound file of the game folder.  When loop is true the
+// file repeats until another game is started.  Volume is the playback volume
+// in the 0..1 range.
+play_file :: proc(filename: string, loop: bool = false, volume: f32 = 1) {
+	host_play_file(raw_data(filename), i32(len(filename)), loop ? 1 : 0, volume)
 }

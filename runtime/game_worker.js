@@ -26,7 +26,7 @@
    Odin games arrive as precompiled WebAssembly modules that import
    their screen, sound and input services from the env module and print
    through the odin_env module (which the js_wasm32 target of the Odin
-   compiler uses for stdout, stderr and random bytes). */
+   compiler uses for stdout, stderr, random bytes and math). */
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
@@ -220,6 +220,13 @@ function createOdinEnv(width, height) {
     host_text(x, y, contentPointer, contentLength, color, size) {
       postMessage({ type: "draw", name: "text", args: [x, y, odinReadString(contentPointer, contentLength), odinColor(color), size] });
     },
+    host_blit(imagePointer, imageLength, x, y, blitWidth, blitHeight, angle, alpha, blendPointer, blendLength) {
+      postMessage({
+        type: "draw",
+        name: "blit",
+        args: [odinReadString(imagePointer, imageLength), x, y, blitWidth, blitHeight, angle, alpha, odinReadString(blendPointer, blendLength)],
+      });
+    },
     host_width() { return width; },
     host_height() { return height; },
     host_set_frames(active) { postMessage({ type: "frames", active: active !== 0 }); },
@@ -229,6 +236,9 @@ function createOdinEnv(width, height) {
     host_play_samples(samplesPointer, sampleCount, sampleRate) {
       const samples = new Float32Array(odinInstance.exports.memory.buffer, samplesPointer, sampleCount);
       postMessage({ type: "samples", samples: Array.from(samples), sampleRate });
+    },
+    host_play_file(filenamePointer, filenameLength, loop, volume) {
+      postMessage({ type: "file-sound", filename: odinReadString(filenamePointer, filenameLength), loop: loop !== 0, volume });
     },
     host_input(promptPointer, promptLength, answerPointer, answerCapacity) {
       const promptText = odinReadString(promptPointer, promptLength);
@@ -244,9 +254,10 @@ function createOdinEnv(width, height) {
   };
 }
 
-/* The odin_env module: stdout, stderr and random bytes for the compiler
-   runtime of the js_wasm32 target.  Output is buffered until a newline
-   so that the terminal shows whole lines like with Python games. */
+/* The odin_env module: stdout, stderr, random bytes and the math
+   functions of the compiler runtime of the js_wasm32 target.  Output is
+   buffered until a newline so that the terminal shows whole lines like
+   with Python games. */
 function createOdinEnvModule() {
   return {
     write(fileDescriptor, pointer, length) {
@@ -266,6 +277,13 @@ function createOdinEnvModule() {
       const memory = new Uint8Array(odinInstance.exports.memory.buffer);
       crypto.getRandomValues(memory.subarray(pointer, pointer + length));
     },
+    /* The js_wasm32 math package calls these host functions. */
+    sin(angle) { return Math.sin(angle); },
+    cos(angle) { return Math.cos(angle); },
+    pow(base, power) { return Math.pow(base, power); },
+    fmuladd(first, second, third) { return first * second + third; },
+    ln(value) { return Math.log(value); },
+    exp(value) { return Math.exp(value); },
   };
 }
 

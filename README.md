@@ -55,7 +55,8 @@ the page is served with two response headers, so:
 | `serve.py` | Tiny development server that sends the headers the text-box input needs. |
 | `games/*.py`, `games/*.odin` | The published games. Every such file becomes a game. |
 | `games/<name>/` | A game with images or sounds of its own: the folder holds the game file and its assets. |
-| `games/picblitter/` | The picture and music example: one image with every blending mode, and a looping MP3. |
+| `games/picblitter/` | The Python picture and music example: one image with every blending mode, and a looping MP3. |
+| `games/picblitter-odin/` | The same picture and music demo written in Odin. |
 | `index.html` | Generated — do not edit by hand. |
 | `test_build.py`, `test_runtime.py`, `test_odin.py` | Unit tests (`python3 -m unittest`). |
 
@@ -63,8 +64,9 @@ the page is served with two response headers, so:
 
 1. Drop the game into `games/`, e.g. `games/varastopeli.py` or
    `games/varastopeli.odin`. A game that uses pictures or sound files
-   lives in a folder of its own, e.g. `games/picblitter/picblitter.py`,
-   with the assets as its neighbours.
+   lives in a folder of its own, e.g. `games/picblitter/picblitter.py`
+   or `games/picblitter-odin/picblitter-odin.odin`, with the assets as
+   its neighbours.
 2. Add a title as the first line (otherwise the file name is used):
 
    ```python
@@ -191,14 +193,23 @@ so the first click or key press unlocks it.
 A game that uses pictures or sound files lives in a folder of its own.
 The build embeds every image and sound file next to the game into the
 page, so the finished page still needs nothing else. `games/picblitter/`
-is a complete example: it plays `bloodlust.mp3` and draws
-`xtreme-extreme-demon.png` in many ways.
+and `games/picblitter-odin/` are complete examples: they draw
+`extreme-demon.webp` in many ways and keep `bloodlust.mp3` next to the
+game.
 
 The `screen.blit` call draws one image file of the game folder onto the
 canvas:
 
 ```python
-screen.blit("xtreme-extreme-demon.png", 300, 150, 240, 180, 30, 0.8, "add")
+screen.blit("extreme-demon.webp", 300, 150, 240, 180, 30, 0.8, "add")
+```
+
+Odin games call the same procedure with the picture name as a string:
+
+```odin
+import screen "lib:screen"
+
+screen.blit("extreme-demon.webp", 300, 150, 240, 180, 30, 0.8, "add")
 ```
 
 | Parameter | Meaning |
@@ -232,6 +243,14 @@ The `audio` object plays sound files of the game folder too:
 ```python
 audio.play_file("bloodlust.mp3", loop=True, volume=0.4)
 audio.stop_files()
+```
+
+Odin games use the same call with Odin keywords:
+
+```odin
+import audio "lib:audio"
+
+audio.play_file("bloodlust.mp3", loop = true, volume = 0.4)
 ```
 
 `play_file` starts one sound (the same file can sound several times at
@@ -284,6 +303,7 @@ handlers receive a key code instead of a key name:
 | `screen.rect(x, y, width, height, color)` | Filled rectangle, top left corner (x, y). |
 | `screen.line(x1, y1, x2, y2, color, width = 2)` | Line segment. |
 | `screen.text(x, y, content, color, size = 16)` | Text, top left corner (x, y). |
+| `screen.blit(image, x, y, width, height, angle = 0, alpha = 1, blend = "normal")` | Draw an image of the game folder. |
 | `screen.on_mouse_click(handler)` | Call `handler(x, y)` on click. |
 | `screen.on_mouse_move(handler)` | Call `handler(x, y)` on mouse move. |
 | `screen.on_key_press(handler)` | Call `handler(key_code)` on key press. |
@@ -299,9 +319,10 @@ Key codes: single-character keys arrive as their Unicode code point
 `Key_Insert`.
 
 `games/demo_odin.odin` (a bouncing ball), `games/saw_sound.odin` (a repeating
-synthesized sound with its visualizations) and `games/seikkailu_odin.odin`
-(the text adventure of `games/game.py` rewritten in Odin) are complete
-examples.
+synthesized sound with its visualizations), `games/seikkailu_odin.odin`
+(the text adventure of `games/game.py` rewritten in Odin) and
+`games/picblitter-odin/picblitter-odin.odin` (the picture and music demo of
+`games/picblitter/` rewritten in Odin) are complete examples.
 
 ### Building Odin games needs the Odin compiler
 
@@ -324,9 +345,7 @@ are only a size concern — the build falls back to unoptimized output.
   running `python3 build.py` again — or keeping `python3 build.py
   --watch` running, which also reloads the open page automatically.
 - Image and sound files are embedded too, so assets make the page
-  larger. The picture and sound file calls (`screen.blit`,
-  `audio.play_file`) exist only in Python games for now; Odin games
-  can draw shapes and synthesize samples.
+  larger.
 
 ## Developing a game
 
