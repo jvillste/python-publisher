@@ -53,15 +53,18 @@ the page is served with two response headers, so:
 | `runtime/game_worker.js` | Web worker that executes the games when the page is cross-origin isolated. |
 | `runtime/odin/` | Odin runtime packages (`screen`, `console`, `audio`) that every Odin game imports. |
 | `serve.py` | Tiny development server that sends the headers the text-box input needs. |
-| `games/*.py` | The published Python games. Every `.py` file here becomes a game. |
-| `games/*.odin` | The published Odin games. Every `.odin` file here is compiled to WebAssembly at build time. |
+| `games/*.py`, `games/*.odin` | The published games. Every such file becomes a game. |
+| `games/<name>/` | A game with images or sounds of its own: the folder holds the game file and its assets. |
+| `games/picblitter/` | The picture and music example: one image with every blending mode, and a looping MP3. |
 | `index.html` | Generated — do not edit by hand. |
 | `test_build.py`, `test_runtime.py`, `test_odin.py` | Unit tests (`python3 -m unittest`). |
 
 ## Publishing a new game
 
 1. Drop the game into `games/`, e.g. `games/varastopeli.py` or
-   `games/varastopeli.odin`.
+   `games/varastopeli.odin`. A game that uses pictures or sound files
+   lives in a folder of its own, e.g. `games/picblitter/picblitter.py`,
+   with the assets as its neighbours.
 2. Add a title as the first line (otherwise the file name is used):
 
    ```python
@@ -183,6 +186,66 @@ timer and draws its envelope and waveform plots from the same samples.
 Browsers only allow sound after the player has interacted with the page,
 so the first click or key press unlocks it.
 
+## Pictures and sound files
+
+A game that uses pictures or sound files lives in a folder of its own.
+The build embeds every image and sound file next to the game into the
+page, so the finished page still needs nothing else. `games/picblitter/`
+is a complete example: it plays `bloodlust.mp3` and draws
+`xtreme-extreme-demon.png` in many ways.
+
+The `screen.blit` call draws one image file of the game folder onto the
+canvas:
+
+```python
+screen.blit("xtreme-extreme-demon.png", 300, 150, 240, 180, 30, 0.8, "add")
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `image` | File name of the picture in the game folder. |
+| `x`, `y` | Center of the picture on the canvas. |
+| `width`, `height` | Size of the picture on the canvas. Give different values to stretch it out of shape. |
+| `angle` | Rotation in degrees, clockwise (default 0). |
+| `alpha` | Opacity 0–1, where 0 is invisible and 1 is fully opaque (default 1). |
+| `blend` | How the picture combines with the canvas (default `"normal"`). |
+
+`screen.blit` blends the picture with whatever is already on the canvas.
+The blending modes are:
+
+| Mode | Effect |
+| --- | --- |
+| `normal` | Draw the picture over the canvas, respecting its opacity. |
+| `add` | Add the picture to the canvas: brightens, good for glows and trails. |
+| `multiply` | Multiply picture and canvas: darkens, like a colored shadow. |
+| `screen` | The opposite of multiply: lightens. |
+| `overlay` | Multiply in the dark areas and screen in the light ones. |
+| `lighten`, `darken` | Keep the lighter or the darker of the two. |
+| `difference` | The absolute difference of picture and canvas. |
+
+Transparency is the `alpha` parameter; combine it with a blending mode to
+fade a picture in and out. A picture that is drawn many times with
+decreasing opacity and the `add` mode leaves a trail, as in the example.
+
+The `audio` object plays sound files of the game folder too:
+
+```python
+audio.play_file("bloodlust.mp3", loop=True, volume=0.4)
+audio.stop_files()
+```
+
+`play_file` starts one sound (the same file can sound several times at
+once), `loop=True` keeps it going until `stop_files()` or a restart, and
+`volume` is the playback loudness, 0–1. The music is stopped
+automatically when another game is started or the game is restarted with
+the Stop button.
+
+The embedded images may be `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp`,
+and the sounds `.mp3`, `.ogg` or `.wav`. Other files in the folder are
+ignored. Remember that every asset is embedded, so a large MP3 makes
+`index.html` large as well; this matters when mailing the page to
+students.
+
 ## Writing Odin games
 
 An Odin game is an ordinary Odin package that is compiled to WebAssembly at
@@ -260,6 +323,10 @@ are only a size concern — the build falls back to unoptimized output.
 - The games are embedded at build time; editing a `.py` file requires
   running `python3 build.py` again — or keeping `python3 build.py
   --watch` running, which also reloads the open page automatically.
+- Image and sound files are embedded too, so assets make the page
+  larger. The picture and sound file calls (`screen.blit`,
+  `audio.play_file`) exist only in Python games for now; Odin games
+  can draw shapes and synthesize samples.
 
 ## Developing a game
 

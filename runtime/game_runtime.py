@@ -10,10 +10,11 @@ The JavaScript module ``js`` must provide:
 - ``js.gamePrompt(promptText)`` which asks the player for one line and
   returns the answer, or ``None`` when the input dialog was closed.
 - ``js.gameScreen`` which draws on the canvas and manages event
-  handlers (clear, circle, rect, line, text, setOnMouseClick,
+  handlers (clear, circle, rect, line, text, blit, setOnMouseClick,
   setOnMouseMove, setOnKeyPress, setOnFrame, width, height).
 - ``js.gameAudio`` which plays synthesized sounds with its play method
-  (frequency, duration, attack, decay, sustain, release, volume).
+  (frequency, duration, attack, decay, sustain, release, volume) and
+  the sound files of the game folder with playFile and stopFiles.
 """
 
 import linecache
@@ -44,6 +45,44 @@ def game_input(prompt_text=""):
     if answer is None or answer is jsnull:
         raise EOFError("the input was cancelled")
     return answer
+
+
+# The image and sound files in the folder of the running game, filled
+# in by run_game.  Blit and play_file check their argument against
+# this set so that a misspelled file name fails with a clear message.
+ASSET_NAMES = frozenset()
+
+# The blending modes that blit understands, ordered from the plain
+# opaque drawing to the ones that combine the picture and the canvas.
+BLEND_MODES = (
+    "normal",
+    "add",
+    "multiply",
+    "screen",
+    "overlay",
+    "lighten",
+    "darken",
+    "difference",
+)
+
+
+def _require_asset(asset_name):
+    """Raise ValueError when the game folder has no such asset."""
+    if asset_name not in ASSET_NAMES:
+        known = ", ".join(sorted(ASSET_NAMES)) or "none"
+        raise ValueError(
+            f"the game folder has no asset called {asset_name!r} "
+            f"(it has: {known})"
+        )
+
+
+def _python_list(values):
+    """Turn a JavaScript array (or None) into a plain Python list."""
+    if values is None:
+        return []
+    if hasattr(values, "to_py"):
+        return values.to_py()
+    return list(values)
 
 
 class Screen:
@@ -82,6 +121,28 @@ class Screen:
     def text(self, x, y, content, color="#ffffff", size=16):
         """Draw text with top left corner (x, y)."""
         js.gameScreen.text(x, y, content, color, size)
+
+    def blit(self, image, x, y, width, height, angle=0.0, alpha=1.0,
+             blend="normal"):
+        """Draw one image asset of the game folder on the canvas.
+
+        The picture is centered at (x, y), scaled to width x height (use
+        different widths and heights to stretch it out of shape), turned
+        by angle degrees clockwise and drawn with the opacity alpha
+        (0..1).  blend is one of BLEND_MODES: "normal" draws the image
+        over the canvas, "add" brightens, "multiply" darkens, and
+        "screen", "overlay", "lighten", "darken" and "difference"
+        combine the picture with what is already on the canvas.
+        """
+        _require_asset(image)
+        if blend not in BLEND_MODES:
+            raise ValueError(
+                f"unknown blending mode {blend!r}; use one of "
+                f"{', '.join(BLEND_MODES)}"
+            )
+        js.gameScreen.blit(
+            image, x, y, width, height, float(angle), float(alpha), blend
+        )
 
     def on_mouse_click(self, handler):
         """Call handler(x, y) when the player clicks the canvas.
@@ -146,6 +207,20 @@ class Audio:
             float(volume),
         )
 
+    def play_file(self, filename, loop=False, volume=1.0):
+        """Play one sound file of the game folder.
+
+        filename is the name of an audio file next to the game.  With
+        loop=True the file keeps playing until stop_files is called or
+        the game is restarted.  volume is the playback loudness (0..1).
+        """
+        _require_asset(filename)
+        js.gameAudio.playFile(filename, bool(loop), float(volume))
+
+    def stop_files(self):
+        """Stop every sound file that this game started."""
+        js.gameAudio.stopFiles()
+
 
 AUDIO = Audio()
 
@@ -166,12 +241,16 @@ def _game_traceback(exception, filename):
     return "Traceback (most recent call last):\n" + body + repr(exception)
 
 
-def run_game(source, filename):
+def run_game(source, filename, asset_names=None):
     """Run one game in a fresh namespace and return (status, message).
 
     status is "finished", "stopped" or "error".  message is empty for
     "finished" and describes why the game stopped or failed otherwise.
+    asset_names lists the files in the game folder, so that screen.blit
+    and audio.play_file can reject names that do not exist.
     """
+    global ASSET_NAMES
+    ASSET_NAMES = frozenset(_python_list(asset_names))
     namespace = {
         "__name__": "__main__",
         "__file__": filename,

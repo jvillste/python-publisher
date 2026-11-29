@@ -1,0 +1,87 @@
+# Title: Picblitter
+
+"""Picture and sound demo.
+
+The music loops while one picture is turned, stretched out of
+proportion and carried around the canvas.  The same picture fades
+through different opacities, leaving a trail of add-blended ghosts, and
+the strip at the bottom repeats it once with every blending mode the
+``screen.blit`` call understands.
+"""
+
+import math
+
+MUSIC = "bloodlust.mp3"
+PICTURE = "xtreme-extreme-demon.png"
+
+BLEND_MODES = (
+    "normal",
+    "add",
+    "multiply",
+    "screen",
+    "overlay",
+    "lighten",
+    "darken",
+    "difference",
+)
+BAND_COLORS = ("#1d4ed8", "#047857", "#b91c1c", "#a16207")
+
+audio.play_file(MUSIC, loop=True, volume=0.4)
+
+
+def big_picture_pose(time_s, lag=0.0):
+    """Return (x, y, width, height, angle) of the big picture.
+
+    lag looks at the pose the picture had lag seconds ago, which is how
+    the fading trail of ghosts behind it is made.
+    """
+    moment = time_s - lag
+    x = screen.width / 2 + math.sin(moment * 0.9) * 150
+    y = 140 + math.sin(moment * 1.4) * 25
+    angle = moment * 30
+    width = 230 * (1 + 0.35 * math.sin(moment * 1.1))
+    height = 160 * (1 + 0.4 * math.sin(moment * 1.7 + 0.5))
+    return x, y, width, height, angle
+
+
+def draw_big_picture(time_s):
+    """Draw the moving picture with its ghost trail and return its opacity."""
+    for lag, opacity in ((0.21, 0.15), (0.14, 0.3), (0.07, 0.45)):
+        x, y, width, height, angle = big_picture_pose(time_s, lag)
+        screen.blit(PICTURE, x, y, width, height, angle, opacity, "add")
+    x, y, width, height, angle = big_picture_pose(time_s)
+    opacity = 0.25 + 0.75 * math.sin(time_s * 1.9) ** 2
+    screen.blit(PICTURE, x, y, width, height, angle, opacity, "normal")
+    return opacity
+
+
+def draw_blending_strip():
+    """Draw the picture once with every blending mode over color bands."""
+    band_width = screen.width / len(BAND_COLORS)
+    for index, color in enumerate(BAND_COLORS):
+        screen.rect(index * band_width, 300, band_width, 100, color)
+    step = screen.width / len(BLEND_MODES)
+    for index, blend in enumerate(BLEND_MODES):
+        x = step * (index + 0.5)
+        screen.blit(PICTURE, x, 330, 58, 46, 0, 0.9, blend)
+        screen.text(x - 26, 362, blend, "#ffffff", 10)
+
+
+def draw(time_ms):
+    time_s = time_ms / 1000
+    screen.clear("#0b0b16")
+    draw_blending_strip()
+    opacity = draw_big_picture(time_s)
+    screen.text(
+        10, 10, "screen.blit: turned, unevenly scaled and moved", "#e2e8f0", 14
+    )
+    screen.text(
+        10, 30, f"opacity {opacity:.2f} over an add-blended ghost trail",
+        "#94a3b8", 12,
+    )
+    screen.text(
+        10, 286, "the same picture with every blending mode:", "#cbd5e1", 12
+    )
+
+
+screen.on_frame(draw)

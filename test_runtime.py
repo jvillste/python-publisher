@@ -27,13 +27,20 @@ class FakeScreen:
 
 
 class FakeAudio:
-    """Records every note played through the audio facade."""
+    """Records every note and sound file played through the audio facade."""
 
     def __init__(self):
         self.calls = []
+        self.file_calls = []
 
     def play(self, *arguments):
         self.calls.append(arguments)
+
+    def playFile(self, filename, loop, volume):
+        self.file_calls.append((filename, loop, volume))
+
+    def stopFiles(self):
+        self.file_calls.append("stop")
 
 
 class FakeScreenFacadeTarget(FakeScreen):
@@ -197,6 +204,102 @@ class TestRunGame(unittest.TestCase):
         self.assertEqual(
             fake_audio.calls,
             [(100.0, 1.0, 0.5, 0.2, 0.3, 0.25, 0.9)],
+        )
+
+    def test_screen_blit_forwards_image_call(self):
+        fake_screen.calls.clear()
+        captured = io.StringIO()
+        with redirect_stdout(captured):
+            status, _ = runtime.run_game(
+                'screen.blit("kuva.png", 10, 20, 30, 40, 15, 0.5, "add")',
+                "testi.py",
+                ["kuva.png"],
+            )
+        self.assertEqual(status, "finished")
+        self.assertIn(
+            ("blit", ("kuva.png", 10, 20, 30, 40, 15.0, 0.5, "add")),
+            fake_screen.calls,
+        )
+
+    def test_screen_blit_uses_normal_blend_by_default(self):
+        fake_screen.calls.clear()
+        captured = io.StringIO()
+        with redirect_stdout(captured):
+            status, _ = runtime.run_game(
+                'screen.blit("kuva.png", 1, 2, 3, 4)',
+                "testi.py",
+                ["kuva.png"],
+            )
+        self.assertEqual(status, "finished")
+        self.assertIn(
+            ("blit", ("kuva.png", 1, 2, 3, 4, 0.0, 1.0, "normal")),
+            fake_screen.calls,
+        )
+
+    def test_screen_blit_rejects_unknown_image(self):
+        status, message = runtime.run_game(
+            'screen.blit("ei-ole.png", 0, 0, 10, 10)',
+            "testi.py",
+            ["kuva.png"],
+        )
+        self.assertEqual(status, "error")
+        self.assertIn("no asset called 'ei-ole.png'", message)
+        self.assertIn("kuva.png", message)
+
+    def test_screen_blit_rejects_unknown_blend(self):
+        status, message = runtime.run_game(
+            'screen.blit("kuva.png", 0, 0, 10, 10, 0, 1, "glow")',
+            "testi.py",
+            ["kuva.png"],
+        )
+        self.assertEqual(status, "error")
+        self.assertIn("unknown blending mode 'glow'", message)
+        self.assertIn("multiply", message)
+
+    def test_audio_play_file_forwards(self):
+        fake_audio.file_calls.clear()
+        captured = io.StringIO()
+        with redirect_stdout(captured):
+            status, _ = runtime.run_game(
+                'audio.play_file("musiikki.mp3", loop=True, volume=0.4)',
+                "testi.py",
+                ["musiikki.mp3"],
+            )
+        self.assertEqual(status, "finished")
+        self.assertEqual(fake_audio.file_calls, [("musiikki.mp3", True, 0.4)])
+
+    def test_audio_stop_files_forwards(self):
+        fake_audio.file_calls.clear()
+        captured = io.StringIO()
+        with redirect_stdout(captured):
+            status, _ = runtime.run_game("audio.stop_files()", "testi.py")
+        self.assertEqual(status, "finished")
+        self.assertEqual(fake_audio.file_calls, ["stop"])
+
+    def test_audio_play_file_rejects_unknown_file(self):
+        status, message = runtime.run_game(
+            'audio.play_file("ei-ole.mp3")', "testi.py", ["musiikki.mp3"]
+        )
+        self.assertEqual(status, "error")
+        self.assertIn("no asset called 'ei-ole.mp3'", message)
+
+    def test_run_game_accepts_a_javascript_asset_array(self):
+        class FakeJsArray:
+            def to_py(self):
+                return ["kuva.png"]
+
+        fake_screen.calls.clear()
+        captured = io.StringIO()
+        with redirect_stdout(captured):
+            status, _ = runtime.run_game(
+                'screen.blit("kuva.png", 0, 0, 1, 1)',
+                "testi.py",
+                FakeJsArray(),
+            )
+        self.assertEqual(status, "finished")
+        self.assertIn(
+            ("blit", ("kuva.png", 0, 0, 1, 1, 0.0, 1.0, "normal")),
+            fake_screen.calls,
         )
 
 

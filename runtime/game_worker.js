@@ -2,13 +2,15 @@
 /* Web worker that executes the games.
 
    The page sends {type: "init", sab, runtimePy, indexURL} once, then
-   {type: "run", source, filename} to start a Python game,
+   {type: "run", source, filename, assetNames} to start a Python game,
    {type: "run-odin", wasmBase64, filename, width, height} to start an
    Odin game, {type: "event", ...} for canvas events,
    {type: "frame", time} for animation frames,
-   {type: "sound", ...} for a synthesized sound and {type: "samples",
+   {type: "sound", ...} for a synthesized sound, {type: "samples",
    samples, sampleRate} for a sound the game generated itself as an
-   array of samples in the -1..1 range.
+   array of samples in the -1..1 range, {type: "file-sound", ...} for
+   a sound file of the game folder and {type: "stop-files"} to stop
+   those files again.
 
    Python input() and Odin console.input() work the same way: the prompt
    is published with an {type: "input"} message and the game blocks on
@@ -150,6 +152,13 @@ const gameScreen = {
   rect(x, y, width, height, color) { postMessage({ type: "draw", name: "rect", args: [x, y, width, height, color] }); },
   line(x1, y1, x2, y2, color, lineWidth) { postMessage({ type: "draw", name: "line", args: [x1, y1, x2, y2, color, lineWidth] }); },
   text(x, y, content, color, size) { postMessage({ type: "draw", name: "text", args: [x, y, content, color, size] }); },
+  blit(image, x, y, width, height, angle, alpha, blend) {
+    postMessage({
+      type: "draw",
+      name: "blit",
+      args: [image, x, y, width, height, angle, alpha, blend],
+    });
+  },
   setOnMouseClick(handler) { handlers.onMouseClick = handler; },
   setOnMouseMove(handler) { handlers.onMouseMove = handler; },
   setOnKeyPress(handler) {
@@ -167,6 +176,12 @@ globalThis.gameScreen = gameScreen;
 const gameAudio = {
   play(frequency, duration, attack, decay, sustain, release, volume) {
     postMessage({ type: "sound", frequency, duration, attack, decay, sustain, release, volume });
+  },
+  playFile(filename, loop, volume) {
+    postMessage({ type: "file-sound", filename, loop, volume });
+  },
+  stopFiles() {
+    postMessage({ type: "stop-files" });
   },
 };
 globalThis.gameAudio = gameAudio;
@@ -313,7 +328,7 @@ self.onmessage = (event) => {
   if (message.type === "run") {
     odinReset();
     clearHandlers();
-    const result = runGameFunction(message.source, message.filename);
+    const result = runGameFunction(message.source, message.filename, message.assetNames);
     const [status, text] = result.toJs();
     result.destroy();
     postMessage({ type: "done", status: status, message: text });

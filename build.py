@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Build the game publishing page.
 
-Reads every ``*.py`` and ``*.odin`` file in the games directory, embeds
-the sources into the HTML template together with the Python game
-runtime, and writes the finished ``index.html``.  Odin games are
-compiled to WebAssembly binaries (with the ``odin`` compiler) and
-embedded as base64 blobs.  The generated page works when opened
-directly from disk or served from any static web server, because all
-game sources are embedded in the page.
+Reads every ``*.py`` and ``*.odin`` file in the games directory (also
+in its subdirectories), embeds the sources into the HTML template
+together with the Python game runtime, and writes the finished
+``index.html``.  Odin games are compiled to WebAssembly binaries
+(with the ``odin`` compiler) and embedded as base64 blobs.  Images
+and sounds that sit next to a game in its own folder are embedded
+too, so the generated page works when opened directly from disk or
+served from any static web server.
 
 Usage:
     python3 build.py [games_directory] [output_file]
@@ -16,10 +17,12 @@ Usage:
 Defaults: games_directory = "games", output_file = "index.html".
 
 To publish a new game, drop a ``*.py`` or ``*.odin`` file into the games
-directory and run this script again.  With ``--watch`` the script keeps
-running and rebuilds the page whenever a source file changes, and the
-finished page notices the new build and reloads itself, so a browser
-refresh is not needed while developing.
+directory, or into a folder of its own inside it (with the images and
+sounds the game uses as its neighbours), and run this script again.
+With ``--watch`` the script keeps running and rebuilds the page
+whenever a source or asset file changes, and the finished page
+notices the new build and reloads itself, so a browser refresh is not
+needed while developing.
 """
 
 from __future__ import annotations
@@ -42,6 +45,19 @@ ODIN_RUNTIME_DIRECTORY = PROJECT_DIR / "runtime" / "odin"
 ODIN_COLLECTION = "lib"
 ODIN_TARGET = "js_wasm32"
 GAME_SUFFIXES = (".py", ".odin")
+
+# Files next to a game in its own folder that are embedded into the
+# page as base64 assets, with the media type they are served as.
+ASSET_SUFFIXES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+}
 
 GAMES_JSON_MARKER = "__GAMES_JSON__"
 RUNTIME_PY_MARKER = "__GAME_RUNTIME_PY__"
@@ -129,14 +145,41 @@ def compile_odin_game(source_path: Path) -> bytes:
         return output_path.read_bytes()
 
 
-def describe_game(source_path: Path, source: str) -> dict[str, str]:
-    """Return the page data for one game, compiling .odin files to wasm."""
+def collect_assets(game_directory: Path) -> dict[str, dict[str, str]]:
+    """Return the asset files of one game folder as base64 data.
+
+    Every image or sound file in the folder becomes one entry keyed by
+    its file name, so the game can refer to it by name.
+    """
+    assets = {}
+    for path in sorted(game_directory.iterdir()):
+        if not path.is_file():
+            continue
+        media_type = ASSET_SUFFIXES.get(path.suffix.lower())
+        if media_type is None:
+            continue
+        assets[path.name] = {
+            "mime": media_type,
+            "base64": base64.b64encode(path.read_bytes()).decode("ascii"),
+        }
+    return assets
+
+
+def describe_game(
+    source_path: Path, source: str, asset_directory: Path | None = None
+) -> dict[str, object]:
+    """Return the page data for one game, compiling .odin files to wasm.
+
+    When asset_directory is given, the image and sound files in it are
+    embedded as the assets of the game.
+    """
     game = {
         "id": source_path.stem,
         "title": extract_title(source, source_path),
         "filename": source_path.name,
         "source": source,
         "kind": "python" if source_path.suffix == ".py" else "odin",
+        "assets": collect_assets(asset_directory) if asset_directory else {},
     }
     if game["kind"] == "odin":
         wasm = compile_odin_game(source_path)
@@ -144,12 +187,45 @@ def describe_game(source_path: Path, source: str) -> dict[str, str]:
     return game
 
 
-def collect_games(games_directory: Path) -> list[dict[str, str]]:
-    """Return a list of game descriptions for every game file, sorted by name."""
-    sources = sorted(
-        path for path in games_directory.iterdir() if path.suffix in GAME_SUFFIXES
-    )
-    return [describe_game(path, path.read_text(encoding="utf-8")) for path in sources]
+def find_game_sources(games_directory: Path) -> list[Path]:
+    """Return every game source file under games_directory, sorted by path.
+
+    Games may sit directly in the games directory or in a folder of
+    their own; folders whose name starts with a dot are skipped.
+    """
+    sources = []
+    for path in games_directory.rglob("*"):
+        if not path.is_file() or path.suffix not in GAME_SUFFIXES:
+            continue
+        relative_parts = path.relative_to(games_directory).parts
+        if any(part.startswith(".") for part in relative_parts):
+            continue
+        sources.append(path)
+    return sorted(sources)
+
+
+def collect_games(games_directory: Path) -> list[dict[str, object]]:
+    """Return a game description for every game file, sorted by path.
+
+    A game that lives in its own folder gets the image and sound files
+    of that folder as its assets.  Every game needs a unique id (its
+    file name without the suffix), because the page addresses games by
+    id.
+    """
+    games = []
+    seen_ids = set()
+    for source_path in find_game_sources(games_directory):
+        source = source_path.read_text(encoding="utf-8")
+        directory = source_path.parent
+        asset_directory = directory if directory != games_directory else None
+        game = describe_game(source_path, source, asset_directory)
+        if game["id"] in seen_ids:
+            raise ValueError(
+                f"two games are called {game['id']!r}; game ids must be unique"
+            )
+        seen_ids.add(game["id"])
+        games.append(game)
+    return games
 
 
 def json_for_script(value) -> str:
@@ -159,7 +235,7 @@ def json_for_script(value) -> str:
 
 
 def build_page(
-    games: list[dict[str, str]],
+    games: list[dict[str, object]],
     template_text: str,
     runtime_source: str,
     worker_source: str,
@@ -204,7 +280,7 @@ def watch_build(games_directory: Path, output_file: Path) -> None:
             WORKER_FILE,
             *sorted(ODIN_RUNTIME_DIRECTORY.glob("*/*.odin")),
             *sorted(
-                path for path in games_directory.iterdir() if path.suffix in GAME_SUFFIXES
+                path for path in games_directory.rglob("*") if path.is_file()
             ),
         ]
         stamp = newest_mtime(watched)

@@ -115,6 +115,57 @@ class TestCollectGames(unittest.TestCase):
                     build.collect_games(games_directory)
         self.assertIn("odin compiler is not installed", str(caught.exception))
 
+    def test_collects_the_assets_of_a_game_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            games_directory = Path(directory)
+            game_folder = games_directory / "kuvapeli"
+            game_folder.mkdir()
+            write_file(game_folder / "kuvapeli.py", "# Title: Kuvapeli\nprint('x')\n")
+            (game_folder / "kuva.png").write_bytes(b"png data")
+            (game_folder / "musiikki.mp3").write_bytes(b"mp3 data")
+            write_file(game_folder / "muistiinpanot.txt", "ei asset\n")
+            games = build.collect_games(games_directory)
+        self.assertEqual([game["id"] for game in games], ["kuvapeli"])
+        assets = games[0]["assets"]
+        self.assertEqual(sorted(assets), ["kuva.png", "musiikki.mp3"])
+        self.assertEqual(assets["kuva.png"]["mime"], "image/png")
+        self.assertEqual(
+            base64.b64decode(assets["kuva.png"]["base64"]), b"png data"
+        )
+        self.assertEqual(assets["musiikki.mp3"]["mime"], "audio/mpeg")
+        self.assertEqual(
+            base64.b64decode(assets["musiikki.mp3"]["base64"]), b"mp3 data"
+        )
+
+    def test_top_level_game_has_no_assets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            games_directory = Path(directory)
+            write_file(games_directory / "peli.py", "print('x')\n")
+            (games_directory / "yhteinen.png").write_bytes(b"png data")
+            games = build.collect_games(games_directory)
+        self.assertEqual(games[0]["assets"], {})
+
+    def test_skips_games_in_hidden_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            games_directory = Path(directory)
+            hidden = games_directory / ".roska"
+            hidden.mkdir()
+            write_file(hidden / "peli.py", "print('x')\n")
+            write_file(games_directory / "peli.py", "print('x')\n")
+            games = build.collect_games(games_directory)
+        self.assertEqual([game["id"] for game in games], ["peli"])
+
+    def test_duplicate_game_ids_raise(self):
+        with tempfile.TemporaryDirectory() as directory:
+            games_directory = Path(directory)
+            for folder_name in ("eka", "toka"):
+                folder = games_directory / folder_name
+                folder.mkdir()
+                write_file(folder / "peli.py", "print('x')\n")
+            with self.assertRaises(ValueError) as caught:
+                build.collect_games(games_directory)
+        self.assertIn("two games are called 'peli'", str(caught.exception))
+
 
 class TestJsonForScript(unittest.TestCase):
     def test_escapes_script_closing_tags(self):

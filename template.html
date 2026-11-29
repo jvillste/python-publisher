@@ -346,6 +346,13 @@ function applyDraw(name, args) {
     canvasContext.font = args[4] + "px monospace";
     canvasContext.textBaseline = "top";
     canvasContext.fillText(String(args[2]), args[0], args[1]);
+    return;
+  }
+  if (name === "blit") {
+    drawImageAsset(
+      args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]
+    );
+    return;
   }
 }
 
@@ -501,6 +508,131 @@ function scheduleOscillator(sound) {
   oscillator.stop(releaseEnd + 0.02);
 }
 
+/* ------------------------------------------------------------------ *
+ * Game assets: the images and sounds that sit in the folder of the   *
+ * game.  The build embeds them as base64, the page turns them into   *
+ * object URLs on demand and keeps the decoded pictures around.       *
+ * ------------------------------------------------------------------ */
+
+let activeGame = null;
+const assetUrls = new Map();
+const assetImages = new Map();
+const fileSounds = [];
+
+/* The blending modes of screen.blit and the canvas compositing
+   operations that draw them. */
+const BLEND_OPERATIONS = {
+  normal: "source-over",
+  add: "lighter",
+  multiply: "multiply",
+  screen: "screen",
+  overlay: "overlay",
+  lighten: "lighten",
+  darken: "darken",
+  difference: "difference",
+};
+
+function activeAsset(name) {
+  return activeGame?.assets?.[name] ?? null;
+}
+
+function assetUrl(name) {
+  if (assetUrls.has(name)) return assetUrls.get(name);
+  const asset = activeAsset(name);
+  if (!asset) return null;
+  const url = URL.createObjectURL(
+    new Blob([decodeBase64(asset.base64)], { type: asset.mime })
+  );
+  assetUrls.set(name, url);
+  return url;
+}
+
+function imageAsset(name) {
+  if (assetImages.has(name)) return assetImages.get(name);
+  const url = assetUrl(name);
+  if (!url) return null;
+  const image = new Image();
+  image.src = url;
+  assetImages.set(name, image);
+  return image;
+}
+
+function stopFileSounds() {
+  for (const audio of fileSounds.splice(0)) {
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (error) {
+      /* the element is already gone */
+    }
+  }
+}
+
+function releaseGameAssets() {
+  stopFileSounds();
+  for (const url of assetUrls.values()) URL.revokeObjectURL(url);
+  assetUrls.clear();
+  assetImages.clear();
+}
+
+/* Make game the game whose assets drawing and sound refer to, and
+   start decoding its pictures so that the first frames can show
+   them. */
+function useGameAssets(game) {
+  if (activeGame !== game) {
+    releaseGameAssets();
+    activeGame = game;
+  }
+  for (const [name, asset] of Object.entries(game.assets ?? {})) {
+    if (asset.mime.startsWith("image/")) imageAsset(name);
+  }
+}
+
+/* Draw one image asset centered at (x, y), turned by angle degrees
+   and scaled to width x height, with an opacity and a blending mode
+   that combines it with what is already on the canvas. */
+function drawImageAsset(name, x, y, width, height, angle, alpha, blend) {
+  const image = imageAsset(name);
+  /* The first frames of a game may arrive before the picture has
+     finished decoding; those frames leave the picture out. */
+  if (!image || !image.complete || image.naturalWidth === 0) return;
+  canvasContext.save();
+  canvasContext.translate(x, y);
+  canvasContext.rotate((angle * Math.PI) / 180);
+  canvasContext.globalAlpha = Math.min(1, Math.max(0, alpha));
+  canvasContext.globalCompositeOperation = BLEND_OPERATIONS[blend] ?? "source-over";
+  canvasContext.drawImage(image, -width / 2, -height / 2, width, height);
+  canvasContext.restore();
+}
+
+/* Play one sound file of the game folder with an <audio> element, so
+   that several files (or the same file twice) can sound at once. */
+function playFileSound(filename, loop, volume) {
+  const url = assetUrl(filename);
+  if (!url) return;
+  try {
+    const audio = new Audio(url);
+    audio.loop = Boolean(loop);
+    audio.volume = Math.min(1, Math.max(0, volume));
+    audio.addEventListener("ended", () => {
+      const index = fileSounds.indexOf(audio);
+      if (index !== -1) fileSounds.splice(index, 1);
+    });
+    fileSounds.push(audio);
+    /* Browsers only allow sound after a click, so a play that was
+       blocked is tried again on the next click or key press. */
+    audio.play().catch(() => {
+      const retry = () => {
+        if (fileSounds.includes(audio)) audio.play().catch(() => {});
+      };
+      window.addEventListener("pointerdown", retry, { once: true });
+      window.addEventListener("keydown", retry, { once: true });
+    });
+  } catch (error) {
+    /* Audio output is unavailable. */
+  }
+}
+
 function onRuntimeReady() {
   loadStatus.textContent = "Python ready.";
   runButton.disabled = false;
@@ -517,6 +649,10 @@ function showGameDone(status, message) {
     appendTerminal(message, status === "error" ? "error" : "status");
   }
   hideInputRow();
+  /* Stop the music of a game that stopped or failed.  Event-driven
+     games report "finished" right after registering their handlers
+     and must keep playing. */
+  if (status !== "finished") stopFileSounds();
 }
 
 /* ------------------------------------------------------------------ *
@@ -602,6 +738,14 @@ const workerRuntime = {
       playSamples(message.samples, message.sampleRate);
       return;
     }
+    if (message.type === "file-sound") {
+      playFileSound(message.filename, message.loop, message.volume);
+      return;
+    }
+    if (message.type === "stop-files") {
+      stopFileSounds();
+      return;
+    }
     if (message.type === "draw") {
       applyDraw(message.name, message.args);
       return;
@@ -639,6 +783,8 @@ const workerRuntime = {
     appendTerminal("--- Running " + game.filename + " ---", "status");
     applyDraw("clear", ["#000000"]);
     this.setFrameLoop(false);
+    stopFileSounds();
+    useGameAssets(game);
     if (game.kind === "odin") {
       this.worker.postMessage({
         type: "run-odin",
@@ -652,6 +798,7 @@ const workerRuntime = {
         type: "run",
         source: game.source,
         filename: game.filename,
+        assetNames: Object.keys(game.assets ?? {}),
       });
     }
   },
@@ -685,6 +832,7 @@ const workerRuntime = {
     }
     /* The game is computing and cannot be interrupted gently, so rebuild
        the worker (and reload Python, which the browser keeps cached). */
+    stopFileSounds();
     this.worker.terminate();
     this.pendingRun = selectedGame();
     loadStatus.textContent = "Loading Python, please wait…";
@@ -751,6 +899,9 @@ const gameScreen = {
   rect(x, y, width, height, color) { applyDraw("rect", [x, y, width, height, color]); },
   line(x1, y1, x2, y2, color, lineWidth) { applyDraw("line", [x1, y1, x2, y2, color, lineWidth]); },
   text(x, y, content, color, size) { applyDraw("text", [x, y, content, color, size]); },
+  blit(image, x, y, width, height, angle, alpha, blend) {
+    applyDraw("blit", [image, x, y, width, height, angle, alpha, blend]);
+  },
   setOnMouseClick(handler) { gameState.onMouseClick = handler ?? null; },
   setOnMouseMove(handler) { gameState.onMouseMove = handler ?? null; },
   setOnKeyPress(handler) { gameState.onKeyPress = handler ?? null; },
@@ -773,6 +924,12 @@ globalThis.gameAudio = {
   play(frequency, duration, attack, decay, sustain, release, volume) {
     playSound({ frequency, duration, attack, decay, sustain, release, volume });
   },
+  playFile(filename, loop, volume) {
+    playFileSound(filename, loop, volume);
+  },
+  stopFiles() {
+    stopFileSounds();
+  },
 };
 
 function clearGameState() {
@@ -782,6 +939,7 @@ function clearGameState() {
     gameState[key] = null;
   }
   applyDraw("clear", ["#000000"]);
+  stopFileSounds();
 }
 
 /* ------------------------------------------------------------------ *
@@ -984,13 +1142,16 @@ const mainThreadRuntime = {
 
   startGame(game) {
     clearGameState();
+    useGameAssets(game);
     clearTerminal();
     appendTerminal("--- Running " + game.filename + " ---", "status");
     if (game.kind === "odin") {
       this.startOdinGame(game);
       return;
     }
-    const result = this.runGameFunction(game.source, game.filename);
+    const result = this.runGameFunction(
+      game.source, game.filename, Object.keys(game.assets ?? {})
+    );
     const [status, message] = result.toJs();
     result.destroy();
     showGameDone(status, message);
