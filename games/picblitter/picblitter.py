@@ -46,8 +46,13 @@ def big_picture_pose(time_s, lag=0.0):
 
 def draw_big_picture(time_s):
     """Draw the moving picture with its ghost trail and return its opacity."""
-    for lag, opacity in ((0.21, 0.15), (0.14, 0.3), (0.07, 0.45)):
-        x, y, width, height, angle = big_picture_pose(time_s, lag)
+    # Ten ghosts, each one a little older, further along the trail and
+    # fainter than the one before it.
+    ghosts = [
+        (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * 0.82 ** index)
+        for index in range(10)
+    ]
+    for (x, y, width, height, angle), opacity in ghosts:
         screen.blit(PICTURE, x, y, width, height, angle, opacity, "add")
     x, y, width, height, angle = big_picture_pose(time_s)
     opacity = 0.25 + 0.75 * math.sin(time_s * 1.9) ** 2
