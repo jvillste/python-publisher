@@ -12,7 +12,7 @@ the strip at the bottom repeats it once with every blending mode the
 import math
 
 MUSIC = "bloodlust.mp3"
-PICTURE = "xtreme-extreme-demon.png"
+PICTURE = "extreme-demon.webp"
 
 BLEND_MODES = (
     "normal",
@@ -24,9 +24,10 @@ BLEND_MODES = (
     "darken",
     "difference",
 )
+
 BAND_COLORS = ("#1d4ed8", "#047857", "#b91c1c", "#a16207")
 
-audio.play_file(MUSIC, loop=True, volume=0.4)
+# audio.play_file(MUSIC, loop=True, volume=0.4)
 
 
 def big_picture_pose(time_s, lag=0.0):
@@ -37,7 +38,7 @@ def big_picture_pose(time_s, lag=0.0):
     """
     moment = time_s - lag
     x = screen.width / 2 + math.sin(moment * 0.9) * 150
-    y = 140 + math.sin(moment * 1.4) * 25
+    y = screen.height / 2 + math.sin(moment * 1.4) * (screen.height - 200) / 2
     angle = moment * 30
     width = 230 * (1 + 0.35 * math.sin(moment * 1.1))
     height = 160 * (1 + 0.4 * math.sin(moment * 1.7 + 0.5))
@@ -75,18 +76,20 @@ def draw_blending_strip():
 def draw(time_ms):
     time_s = time_ms / 1000
     screen.clear("#0b0b16")
-    draw_blending_strip()
-    opacity = draw_big_picture(time_s)
-    screen.text(
-        10, 10, "screen.blit: turned, unevenly scaled and moved", "#e2e8f0", 14
-    )
-    screen.text(
-        10, 30, f"opacity {opacity:.2f} over an add-blended ghost trail",
-        "#94a3b8", 12,
-    )
-    screen.text(
-        10, 286, "the same picture with every blending mode:", "#cbd5e1", 12
-    )
+    # draw_blending_strip()
+    for index in range(5):
+        draw_big_picture(time_s - 2 * index)
+
+    # screen.text(
+    #     10, 10, "screen.blit: turned, unevenly scaled and moved", "#e2e8f0", 14
+    # )
+    # screen.text(
+    #     10, 30, f"opacity {opacity:.2f} over an add-blended ghost trail",
+    #     "#94a3b8", 12,
+    # )
+    # screen.text(
+    #     10, 286, "the same picture with every blending mode:", "#cbd5e1", 12
+    # )
 
 
 screen.on_frame(draw)
