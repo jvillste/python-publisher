@@ -53,11 +53,14 @@ def draw_big_picture(time_s):
         (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * 0.82 ** index)
         for index in range(10)
     ]
+
+    blend_mode = "normal"
+
     for (x, y, width, height, angle), opacity in ghosts:
-        screen.blit(PICTURE, x, y, width, height, angle, opacity, "add")
+        screen.blit(PICTURE, x, y, width, height, angle, opacity, blend_mode)
     x, y, width, height, angle = big_picture_pose(time_s)
     opacity = 0.25 + 0.75 * math.sin(time_s * 1.9) ** 2
-    screen.blit(PICTURE, x, y, width, height, angle, opacity, "normal")
+    screen.blit(PICTURE, x, y, width, height, angle, opacity, blend_mode)
     return opacity
 
 
@@ -77,7 +80,7 @@ def draw(time_ms):
     time_s = time_ms / 1000
     screen.clear("#0b0b16")
     # draw_blending_strip()
-    for index in range(5):
+    for index in range(12):
         draw_big_picture(time_s - 2 * index)
 
     # screen.text(
