@@ -50,8 +50,8 @@ def draw_big_picture(time_s):
     # Ten ghosts, each one a little older, further along the trail and
     # fainter than the one before it.
     ghosts = [
-        (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * 0.82 ** index)
-        for index in range(10)
+        (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * 0.999 ** index)
+        for index in range(1000)
     ]
 
     blend_mode = "normal"
@@ -80,7 +80,7 @@ def draw(time_ms):
     time_s = time_ms / 1000
     screen.clear("#0b0b16")
     # draw_blending_strip()
-    for index in range(12):
+    for index in range(1):
         draw_big_picture(time_s - 2 * index)
 
     # screen.text(

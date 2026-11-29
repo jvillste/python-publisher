@@ -55,10 +55,10 @@ draw_big_picture :: proc(time_s: f32) -> f32 {
 	// Ten ghosts, each one a little older, further along the trail and
 	// fainter than the one before it.
 	ghost_opacity := f32(0.35)
-	for index in 0 ..< 10 {
+	for index in 0 ..< 1000 {
 		pose := big_picture_pose(time_s, 0.12 * f32(index + 1))
-		screen.blit(PICTURE, pose.x, pose.y, pose.width, pose.height, pose.angle, ghost_opacity, "normal")
-		ghost_opacity *= 0.82
+		screen.blit(PICTURE, pose.x, pose.y, pose.width, pose.height, pose.angle, ghost_opacity, "add")
+		ghost_opacity *= 0.98
 	}
 	pose := big_picture_pose(time_s)
 	opacity := 0.25 + 0.75 * math.sin(time_s * 1.9) * math.sin(time_s * 1.9)
@@ -85,7 +85,7 @@ draw :: proc(time_ms: i32) {
 	time_s := f32(time_ms) / 1000
 	screen.clear(0x0b0b16)
 	// draw_blending_strip()
-	for index in 0 ..< 10 {
+	for index in 0 ..< 1 {
 		draw_big_picture(time_s - 2 * f32(index))
 	}
 }
