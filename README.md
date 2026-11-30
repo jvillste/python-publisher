@@ -321,7 +321,8 @@ Key codes: single-character keys arrive as their Unicode code point
 
 `games/demo_odin.odin` (a bouncing ball), `games/saw_sound.odin` (a repeating
 synthesized sound with its visualizations), `games/flame.odin` (the classic
-fire effect drawn into an RGBA framebuffer), `games/seikkailu_odin.odin`
+fire effect with Perlin-noise wind drawn into an RGBA framebuffer),
+`games/seikkailu_odin.odin`
 (the text adventure of `games/game.py` rewritten in Odin) and
 `games/picblitter-odin/picblitter-odin.odin` (the picture and music demo of
 `games/picblitter/` rewritten in Odin) are complete examples.
