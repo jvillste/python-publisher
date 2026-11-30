@@ -12,8 +12,8 @@ import screen "lib:screen"
 
 // The fire is simulated at this low resolution and scaled up when it is
 // blitted, which is what gives the effect its classic demo look.
-FIRE_WIDTH :: 240
-FIRE_HEIGHT :: 160
+FIRE_WIDTH :: 120
+FIRE_HEIGHT :: 120
 PIXEL_COUNT :: FIRE_WIDTH * FIRE_HEIGHT
 
 MAX_HEAT :: 255

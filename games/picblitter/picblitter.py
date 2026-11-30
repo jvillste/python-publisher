@@ -49,9 +49,10 @@ def draw_big_picture(time_s):
     """Draw the moving picture with its ghost trail and return its opacity."""
     # Ten ghosts, each one a little older, further along the trail and
     # fainter than the one before it.
+    ghost_count = 10
     ghosts = [
-        (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * 0.999 ** index)
-        for index in range(1000)
+        (big_picture_pose(time_s, 0.12 * (index + 1)), 0.35 * (1 - (1 / ghost_count)) ** index)
+        for index in range(ghost_count)
     ]
 
     blend_mode = "normal"
@@ -80,7 +81,7 @@ def draw(time_ms):
     time_s = time_ms / 1000
     screen.clear("#0b0b16")
     # draw_blending_strip()
-    for index in range(1):
+    for index in range(10):
         draw_big_picture(time_s - 2 * index)
 
     # screen.text(
