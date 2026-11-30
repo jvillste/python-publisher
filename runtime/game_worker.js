@@ -245,6 +245,21 @@ function createOdinEnv(width, height) {
     host_blit(imagePointer, imageLength, x, y, blitWidth, blitHeight, angle, alpha, blendPointer, blendLength) {
       queueDraw("blit", [odinReadString(imagePointer, imageLength), x, y, blitWidth, blitHeight, angle, alpha, odinReadString(blendPointer, blendLength)]);
     },
+    host_blit_pixels(pixelsPointer, pixelCount, framebufferWidth, framebufferHeight, x, y, blitWidth, blitHeight, angle, alpha, blendPointer, blendLength) {
+      const expectedPixels = framebufferWidth * framebufferHeight;
+      if (expectedPixels <= 0 || pixelCount < expectedPixels) return;
+      /* The game reuses its pixel buffer on the next frame, so copy
+         the framebuffer before queueing the draw. */
+      const pixels = new Uint8ClampedArray(
+        odinInstance.exports.memory.buffer, pixelsPointer, expectedPixels * 4
+      );
+      queueDraw("blit-pixels", [
+        new Uint8ClampedArray(pixels),
+        framebufferWidth, framebufferHeight,
+        x, y, blitWidth, blitHeight, angle, alpha,
+        odinReadString(blendPointer, blendLength),
+      ]);
+    },
     host_width() { return width; },
     host_height() { return height; },
     host_set_frames(active) { postMessage({ type: "frames", active: active !== 0 }); },

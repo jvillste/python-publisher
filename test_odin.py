@@ -83,6 +83,30 @@ const imports = {
     host_blit(imagePointer, imageLength, x, y, width, height, angle, alpha, blendPointer, blendLength) {
       draws.push(["blit", readString(imagePointer, imageLength), x, y, width, height, angle, alpha, readString(blendPointer, blendLength)]);
     },
+    host_blit_pixels(pixelsPointer, pixelCount, framebufferWidth, framebufferHeight, x, y, width, height, angle, alpha, blendPointer, blendLength) {
+      const expectedPixels = framebufferWidth * framebufferHeight;
+      if (expectedPixels <= 0 || pixelCount < expectedPixels) return;
+      const pixels = new Uint8ClampedArray(instance.exports.memory.buffer, pixelsPointer, expectedPixels * 4);
+      let checksum = 2166136261;
+      let topBrightness = 0;
+      let bottomBrightness = 0;
+      let litPixels = 0;
+      for (let pixel = 0; pixel < expectedPixels; pixel += 1) {
+        const offset = pixel * 4;
+        const brightness = pixels[offset] + pixels[offset + 1] + pixels[offset + 2];
+        checksum = Math.imul(checksum ^ brightness, 16777619) >>> 0;
+        if (brightness > 0) litPixels += 1;
+        const row = Math.floor(pixel / framebufferWidth);
+        if (row === 0) topBrightness += brightness;
+        if (row === framebufferHeight - 1) bottomBrightness += brightness;
+      }
+      draws.push([
+        "blit-pixels", framebufferWidth, framebufferHeight,
+        x, y, width, height, angle, alpha,
+        readString(blendPointer, blendLength),
+        checksum, topBrightness, bottomBrightness, litPixels,
+      ]);
+    },
     host_width() { return workerData.width; },
     host_height() { return workerData.height; },
     host_set_frames(active) { draws.push(["frames", active !== 0]); },
@@ -421,6 +445,36 @@ class TestPicblitterOdin(OdinGameTestCase):
         # The ghosts fade: every ghost is fainter than the one before it.
         self.assertGreater(blits[0][7], blits[9][7])
 
+
+class TestFlameOdin(OdinGameTestCase):
+    """The flame demo paints a framebuffer and blits it over the canvas."""
+
+    @unittest.skipUnless(odin_available(), "odin compiler not installed")
+    @unittest.skipUnless(node_available(), "node not installed")
+    def test_flame_blits_pixels_and_animates(self):
+        result = self.run_odin_game(
+            PROJECT_DIR / "games" / "flame.odin",
+            [{"type": "frame", "time": 0}, {"type": "frame", "time": 100}],
+        )
+        self.assertIsNone(result["trap"])
+        self.assertTrue(result["finished"])
+        self.assertIn(["frames", True], result["draws"])
+        self.assertIn(["clear", "#000000"], result["draws"])
+        blits = [draw for draw in result["draws"] if draw[0] == "blit-pixels"]
+        self.assertGreaterEqual(len(blits), 2)
+        framebuffer_width, framebuffer_height = blits[0][1], blits[0][2]
+        self.assertEqual(framebuffer_width, 240)
+        self.assertEqual(framebuffer_height, 160)
+        self.assertEqual(blits[0][3:9], [300, 200, 600, 400, 0, 1])
+        self.assertEqual(blits[0][9], "normal")
+        # The framebuffer really holds flames: the bottom edge is much
+        # brighter than the top edge and most pixels are lit.
+        checksum, top_brightness, bottom_brightness, lit_pixels = blits[0][10:14]
+        self.assertGreater(bottom_brightness, top_brightness)
+        self.assertGreater(lit_pixels, framebuffer_width * framebuffer_height // 2)
+        # Every frame burns differently.
+        self.assertGreater(len({blit[10] for blit in blits}), 1)
+        self.assertNotEqual(checksum, 0)
 
 class TestOdinWorkerBatching(OdinGameTestCase):
     """The worker sends one draw batch per frame, not one message per shape."""

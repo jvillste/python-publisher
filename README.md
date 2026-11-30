@@ -304,6 +304,7 @@ handlers receive a key code instead of a key name:
 | `screen.line(x1, y1, x2, y2, color, width = 2)` | Line segment. |
 | `screen.text(x, y, content, color, size = 16)` | Text, top left corner (x, y). |
 | `screen.blit(image, x, y, width, height, angle = 0, alpha = 1, blend = "normal")` | Draw an image of the game folder. |
+| `screen.blit_pixels(pixels, framebuffer_width, framebuffer_height, x, y, width, height, angle = 0, alpha = 1, blend = "normal")` | Draw an RGBA framebuffer (`[]screen.Pixel`), scaled and blended like an image. |
 | `screen.on_mouse_click(handler)` | Call `handler(x, y)` on click. |
 | `screen.on_mouse_move(handler)` | Call `handler(x, y)` on mouse move. |
 | `screen.on_key_press(handler)` | Call `handler(key_code)` on key press. |
@@ -319,7 +320,8 @@ Key codes: single-character keys arrive as their Unicode code point
 `Key_Insert`.
 
 `games/demo_odin.odin` (a bouncing ball), `games/saw_sound.odin` (a repeating
-synthesized sound with its visualizations), `games/seikkailu_odin.odin`
+synthesized sound with its visualizations), `games/flame.odin` (the classic
+fire effect drawn into an RGBA framebuffer), `games/seikkailu_odin.odin`
 (the text adventure of `games/game.py` rewritten in Odin) and
 `games/picblitter-odin/picblitter-odin.odin` (the picture and music demo of
 `games/picblitter/` rewritten in Odin) are complete examples.

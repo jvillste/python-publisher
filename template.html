@@ -354,6 +354,12 @@ function applyDraw(name, args) {
     );
     return;
   }
+  if (name === "blit-pixels") {
+    drawPixelBuffer(
+      args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9]
+    );
+    return;
+  }
 }
 
 function canvasPoint(event) {
@@ -603,6 +609,44 @@ function drawImageAsset(name, x, y, width, height, angle, alpha, blend) {
   canvasContext.globalAlpha = Math.min(1, Math.max(0, alpha));
   canvasContext.globalCompositeOperation = BLEND_OPERATIONS[blend] ?? "source-over";
   canvasContext.drawImage(image, -width / 2, -height / 2, width, height);
+  canvasContext.resetTransform();
+  canvasContext.globalAlpha = 1;
+  canvasContext.globalCompositeOperation = "source-over";
+}
+
+/* The RGBA framebuffer of a game is turned into an ImageData once per
+   frame and drawn through an offscreen canvas, so the same opacity and
+   blending modes as for image assets apply to it too. */
+let pixelBufferCanvas = null;
+let pixelBufferContext = null;
+let pixelBufferImageData = null;
+let pixelBufferWidth = 0;
+let pixelBufferHeight = 0;
+
+function drawPixelBuffer(pixels, pixelWidth, pixelHeight, x, y, width, height, angle, alpha, blend) {
+  const expectedBytes = pixelWidth * pixelHeight * 4;
+  if (!pixels || pixelWidth <= 0 || pixelHeight <= 0) return;
+  if (pixels.length < expectedBytes) return;
+  if (!pixelBufferCanvas) {
+    pixelBufferCanvas = document.createElement("canvas");
+    pixelBufferContext = pixelBufferCanvas.getContext("2d");
+  }
+  if (pixelBufferWidth !== pixelWidth || pixelBufferHeight !== pixelHeight) {
+    pixelBufferCanvas.width = pixelWidth;
+    pixelBufferCanvas.height = pixelHeight;
+    pixelBufferImageData = pixelBufferContext.createImageData(pixelWidth, pixelHeight);
+    pixelBufferWidth = pixelWidth;
+    pixelBufferHeight = pixelHeight;
+  }
+  pixelBufferImageData.data.set(pixels.subarray(0, expectedBytes));
+  pixelBufferContext.putImageData(pixelBufferImageData, 0, 0);
+  const radians = (angle * Math.PI) / 180;
+  const rotationCosine = Math.cos(radians);
+  const rotationSine = Math.sin(radians);
+  canvasContext.setTransform(rotationCosine, rotationSine, -rotationSine, rotationCosine, x, y);
+  canvasContext.globalAlpha = Math.min(1, Math.max(0, alpha));
+  canvasContext.globalCompositeOperation = BLEND_OPERATIONS[blend] ?? "source-over";
+  canvasContext.drawImage(pixelBufferCanvas, -width / 2, -height / 2, width, height);
   canvasContext.resetTransform();
   canvasContext.globalAlpha = 1;
   canvasContext.globalCompositeOperation = "source-over";
@@ -1083,6 +1127,18 @@ function createOdinImports(holder) {
       host_blit(imagePointer, imageLength, x, y, width, height, angle, alpha, blendPointer, blendLength) {
         applyDraw("blit", [
           odinReadString(holder.instance, imagePointer, imageLength),
+          x, y, width, height, angle, alpha,
+          odinReadString(holder.instance, blendPointer, blendLength),
+        ]);
+      },
+      host_blit_pixels(pixelsPointer, pixelCount, framebufferWidth, framebufferHeight, x, y, width, height, angle, alpha, blendPointer, blendLength) {
+        const expectedPixels = framebufferWidth * framebufferHeight;
+        if (expectedPixels <= 0 || pixelCount < expectedPixels) return;
+        const pixels = new Uint8ClampedArray(
+          holder.instance.exports.memory.buffer, pixelsPointer, expectedPixels * 4
+        );
+        applyDraw("blit-pixels", [
+          pixels, framebufferWidth, framebufferHeight,
           x, y, width, height, angle, alpha,
           odinReadString(holder.instance, blendPointer, blendLength),
         ]);

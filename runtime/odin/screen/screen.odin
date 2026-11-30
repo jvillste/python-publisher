@@ -5,8 +5,9 @@
 //	import screen "lib:screen"
 //
 // and draws on the canvas with screen.clear, screen.circle, screen.rect,
-// screen.line, screen.text and screen.blit, exactly like the Python `screen`
-// object.  Colors are packed integers: 0xRRGGBB, for example 0xfacc15.
+// screen.line, screen.text and screen.blit, like the Python `screen` object,
+// and with screen.blit_pixels for RGBA framebuffers.  Colors are packed
+// integers: 0xRRGGBB, for example 0xfacc15.
 //
 // Instead of passing event handlers around, the game registers plain
 // procedures with screen.on_frame, screen.on_mouse_click,
@@ -49,6 +50,7 @@ foreign env {
 	host_line :: proc "c" (x1, y1, x2, y2, color, width: i32) ---
 	host_text :: proc "c" (x, y: i32, content: rawptr, content_len: i32, color, size: i32) ---
 	host_blit :: proc "c" (content: rawptr, content_len: i32, x, y, width, height, angle, alpha: f32, blend: rawptr, blend_len: i32) ---
+	host_blit_pixels :: proc "c" (pixels: rawptr, pixel_count, framebuffer_width, framebuffer_height: i32, x, y, width, height, angle, alpha: f32, blend: rawptr, blend_len: i32) ---
 
 	host_width :: proc "c" () -> i32 ---
 	host_height :: proc "c" () -> i32 ---
@@ -92,6 +94,10 @@ text :: proc(x, y: i32, content: string, color: u32, size: i32 = 16) {
 	host_text(x, y, raw_data(content), i32(len(content)), i32(color), size)
 }
 
+// A Pixel is one color of a framebuffer that blit_pixels draws.  Its four
+// bytes are red, green, blue and alpha, in that order.
+Pixel :: [4]u8
+
 // blit draws one image file of the game folder centered at (x, y), turned by
 // angle degrees and scaled to width x height.  Alpha is the opacity in the
 // 0..1 range, and blend names how the picture combines with the canvas: one
@@ -106,6 +112,29 @@ blit :: proc(
 ) {
 	host_blit(
 		raw_data(image), i32(len(image)),
+		x, y, width, height, angle, alpha,
+		raw_data(blend), i32(len(blend)),
+	)
+}
+
+// blit_pixels draws a framebuffer of RGBA pixels centered at (x, y), turned
+// by angle degrees and scaled to width x height.  framebuffer_width and
+// framebuffer_height are the size of the pixel buffer, and alpha and blend
+// work like they do in blit.
+blit_pixels :: proc(
+	pixels: []Pixel,
+	framebuffer_width, framebuffer_height: i32,
+	x, y, width, height: f32,
+	angle: f32 = 0,
+	alpha: f32 = 1,
+	blend: string = "normal",
+) {
+	if len(pixels) < int(framebuffer_width * framebuffer_height) {
+		return
+	}
+	host_blit_pixels(
+		raw_data(pixels), i32(len(pixels)),
+		framebuffer_width, framebuffer_height,
 		x, y, width, height, angle, alpha,
 		raw_data(blend), i32(len(blend)),
 	)
